@@ -1,4 +1,4 @@
-import json, secrets, queue
+import json, secrets, queue, re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
@@ -15,11 +15,35 @@ def start():
     inbox=queue.Queue(maxsize=10)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args): pass
+        def extension_origin(self):
+            origin=self.headers.get('Origin','')
+            return origin if re.fullmatch(r'moz-extension://[0-9a-fA-F-]{36}',origin) else None
+        def cors(self):
+            origin=self.extension_origin()
+            if origin:
+                self.send_header('Access-Control-Allow-Origin',origin)
+                self.send_header('Vary','Origin')
+        def do_OPTIONS(self):
+            if self.path!='/report' or not self.extension_origin():
+                return self.reply(403,{'error':'Origin not allowed'})
+            if self.headers.get('Access-Control-Request-Method','')!='POST':
+                return self.reply(405,{'error':'Method not allowed'})
+            self.send_response(204); self.cors()
+            self.send_header('Access-Control-Allow-Methods','POST')
+            self.send_header('Access-Control-Allow-Headers','Content-Type, X-GeoLead-Code')
+            if self.headers.get('Access-Control-Request-Private-Network')=='true':
+                self.send_header('Access-Control-Allow-Private-Network','true')
+            self.send_header('Content-Length','0'); self.end_headers()
+        def do_GET(self):
+            if self.path in ('/health','/report'):
+                return self.reply(200,{'ok':True,'service':'GeoLead Bridge','version':'0.6.10'})
+            return self.reply(404,{'error':'Unknown path'})
         def reply(self,status,data):
             body=json.dumps(data,ensure_ascii=False).encode()
-            self.send_response(status); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+            self.send_response(status); self.cors(); self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
         def do_POST(self):
             if self.path!='/report': return self.reply(404,{'error':'Unknown path'})
+            if self.headers.get('Origin') and not self.extension_origin(): return self.reply(403,{'error':'Origin not allowed'})
             if not secrets.compare_digest(self.headers.get('X-GeoLead-Code','').encode(),token.encode()): return self.reply(403,{'error':'Неверный код подключения'})
             try:
                 n=int(self.headers.get('Content-Length','0'))

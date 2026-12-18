@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 from pathlib import Path
-import threading, queue, json, datetime, re
+import threading, queue, json, datetime, re, hashlib, os
 
 
 def open_auto(parent, root, company, recipient, items, store, refresh, load):
@@ -11,6 +11,18 @@ def open_auto(parent, root, company, recipient, items, store, refresh, load):
     if not pending: return
     if any(p and not p.is_file() for _,_,p in pending):
         return messagebox.showerror('MAX','Вложение отсутствует.',parent=parent)
+    # Persistent conservative duplicate guard, scoped to recipient and exact payload.
+    journal=root/"max_delivery_guard.jsonl"
+    def key(t,p):
+        h=hashlib.sha256()
+        h.update(json.dumps([recipient.strip(),t,p.name if p else None],ensure_ascii=False).encode())
+        if p:
+            with p.open("rb") as f:
+                for chunk in iter(lambda:f.read(1024*1024),b""): h.update(chunk)
+        return h.hexdigest()
+    def record(k,state):
+        with journal.open("a",encoding="utf-8") as f:
+            f.write(json.dumps({"key":k,"state":state})+"\n"); f.flush(); os.fsync(f.fileno())
     w=tk.Toplevel(parent); w.title('MAX Web — экспериментальная автоматизация'); w.geometry('720x550'); w.transient(parent); w.grab_set()
     events=queue.Queue(); commands=queue.Queue(); stop=threading.Event()
     status=tk.StringVar(value='Откройте Firefox, войдите в MAX и выберите нужный чат.')
@@ -41,9 +53,15 @@ def open_auto(parent, root, company, recipient, items, store, refresh, load):
                                 except queue.Empty: continue
                             else: break
                             if answer!='yes': continue
+                            seen={}
+                            if journal.exists():
+                                for line in journal.read_text(encoding='utf-8').splitlines():
+                                    row=json.loads(line); seen[row['key']]=row['state']
                             for i,t,p in pending:
                                 if stop.is_set(): break
                                 if page.url!=url: raise RuntimeError('Диалог изменился. Очередь остановлена.')
+                                k=key(t,p)
+                                if k in seen: raise RuntimeError('Элемент уже отправлялся или результат неизвестен. Проверьте чат; автоматический повтор заблокирован.')
                                 events.put(('progress',i))
                                 # Only use a unique visible editor and explicit accessible send button.
                                 editor=page.locator('[contenteditable="true"]:visible, textarea:visible')
@@ -60,15 +78,30 @@ def open_auto(parent, root, company, recipient, items, store, refresh, load):
                                 if page.url!=url or stop.is_set(): raise RuntimeError('Отправка остановлена до нажатия кнопки.')
                                 send=page.get_by_role('button',name=re.compile(r'^Отправить(?: сообщение)?$',re.I))
                                 if send.count()!=1 or not send.is_visible() or not send.is_enabled(): raise RuntimeError('Кнопка отправки не распознана. Подготовленный элемент оставлен в MAX.')
-                                # Record intent before click; never retry an uncertain click automatically.
-                                events.put(('attempt',i))
+                                # Text-only verification uses a newly appearing exact message outside the editor.
+                                # Media delivery cannot be inferred from clearing a composer.
+                                matches=page.get_by_text(t,exact=True) if t and not p else None
+                                def visible_count():
+                                    return sum(1 for loc in matches.all() if loc.is_visible() and not loc.evaluate("e => !!e.closest('[contenteditable=true], textarea, button, [role=button]')"))
+                                before=visible_count() if matches else 0
+                                record(k,'attempt'); seen[k]='attempt'
                                 send.click(timeout=5000)
-                                events.put(('check',i))
-                                while not stop.is_set():
-                                    try: answer=commands.get(timeout=.2); break
-                                    except queue.Empty: continue
-                                else: break
-                                if answer!='yes': raise RuntimeError('Отправка не подтверждена. Проверьте чат перед повтором.')
+                                if matches:
+                                    confirmed=False
+                                    for _ in range(40):
+                                        if stop.is_set() or page.url!=url: break
+                                        page.wait_for_timeout(250)
+                                        if visible_count()>before and editor.count()==1 and not editor.evaluate('(e) => e.value || e.innerText || ""').strip():
+                                            confirmed=True; break
+                                    if not confirmed: raise RuntimeError('Нет подтверждения появления текста в чате. Проверьте отправку вручную.')
+                                else:
+                                    events.put(('check',i))
+                                    while not stop.is_set():
+                                        try: answer=commands.get(timeout=.2); break
+                                        except queue.Empty: continue
+                                    else: break
+                                    if answer!='yes': raise RuntimeError('Вложение не подтверждено. Повтор заблокирован.')
+                                record(k,'observed' if matches else 'user_confirmed')
                                 events.put(('sent',i))
                             events.put(('done',None)); break
                 finally: ctx.close()
@@ -80,8 +113,11 @@ def open_auto(parent, root, company, recipient, items, store, refresh, load):
         go.configure(state='disabled'); commands.put('send')
     launch=ttk.Button(w,text='Открыть Firefox для MAX',command=start); launch.pack(fill='x',padx=10)
     go=ttk.Button(w,text='Начать отправку комплекта',command=send,state='disabled'); go.pack(fill='x',padx=10)
-    def close(): stop.set(); status.set('Остановка…'); w.destroy()
-    ttk.Button(w,text='Остановить / закрыть',command=close).pack(fill='x',padx=10); w.protocol('WM_DELETE_WINDOW',close)
+    def close(): stop.set(); status.set('Остановка…'); go.configure(state='disabled'); launch.configure(state='disabled')
+    def dismiss():
+        if not launch.instate(['disabled']): w.destroy()
+        else: close()
+    ttk.Button(w,text='Остановить / закрыть',command=dismiss).pack(fill='x',padx=10); w.protocol('WM_DELETE_WINDOW',dismiss)
     def poll():
         if not w.winfo_exists(): return
         try:
@@ -98,9 +134,9 @@ def open_auto(parent, root, company, recipient, items, store, refresh, load):
                     ok=messagebox.askyesno('Проверка отправки',f'Элемент {data+1}: проверьте в MAX, что текст и вложение действительно отправлены. Продолжить?',parent=w); commands.put('yes' if ok else 'no')
                 elif kind=='sent':
                     items[data][2]=True; refresh(); load()
-                    with (root/'send_history.jsonl').open('a',encoding='utf-8') as f: f.write(json.dumps({'time':datetime.datetime.now().isoformat(),'company':company,'channel':'MAX','step':data+1,'status':'user_confirmed'},ensure_ascii=False)+'\n')
+                    with (root/'send_history.jsonl').open('a',encoding='utf-8') as f: f.write(json.dumps({'time':datetime.datetime.now().isoformat(),'company':company,'channel':'MAX','step':data+1,'status':'observed_or_user_confirmed'},ensure_ascii=False)+'\n')
                 elif kind in ('error','done'):
-                    status.set('Остановлено: '+data if kind=='error' else 'Очередь завершена.'); return
+                    status.set('Остановлено: '+data if kind=='error' else 'Очередь завершена.'); w.protocol('WM_DELETE_WINDOW',w.destroy); ttk.Button(w,text='Закрыть',command=w.destroy).pack(fill='x'); return
         except queue.Empty: pass
         w.after(150,poll)
     poll()

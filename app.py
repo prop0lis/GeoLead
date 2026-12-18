@@ -12,7 +12,7 @@ try:
  app=TkinterDnD.Tk(); dnd=True
 except (ImportError,RuntimeError,tk.TclError):
  app=tk.Tk(); dnd=False
-app.title('GeoLead Manager - 0.6.8'); app.geometry('1200x850')
+app.title('GeoLead Manager - 0.6.14'); app.geometry('1180x700'); app.minsize(900,600)
 from upgrade_ui import theme,edit,load,show_image
 theme(app)
 # Physical Windows key codes also work with Cyrillic keyboard layouts.
@@ -44,12 +44,27 @@ class PasteDialog(simpledialog.Dialog):
   ttk.Button(master,text='Вставить из буфера',command=lambda:clipboard_action(self.entry,'paste')).pack(anchor='w')
   return self.entry
  def apply(self):self.result=self.entry.get().strip()
-left=ttk.Frame(app,padding=12); left.pack(side='left',fill='both',expand=True)
-right=ttk.Frame(app,padding=12); right.pack(side='right',fill='both',expand=True)
+header=ttk.Frame(app,padding=(12,6)); header.pack(fill='x')
+ttk.Label(header,text='GeoLead Manager',style='Heading.TLabel').pack(side='left')
+tools=ttk.Frame(header); tools.pack(side='right')
+footer=ttk.Frame(app,padding=(12,6)); footer.pack(side='bottom',fill='x')
+body=ttk.Frame(app,padding=(12,4)); body.pack(fill='both',expand=True)
+left_shell=ttk.Frame(body); left_shell.pack(side='left',fill='y',padx=(0,12))
+canvas=tk.Canvas(left_shell,width=360,bg='#151a17',highlightthickness=0); canvas.pack(side='left',fill='y',expand=True)
+scroll=ttk.Scrollbar(left_shell,orient='vertical',command=canvas.yview);scroll.pack(side='right',fill='y');canvas.configure(yscrollcommand=scroll.set)
+left=ttk.Frame(canvas,padding=(4,2)); lid=canvas.create_window((0,0),window=left,anchor='nw')
+left.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')))
+canvas.bind('<Configure>',lambda e:canvas.itemconfigure(lid,width=e.width))
+def wheel(e):
+ if str(e.widget).startswith(str(left_shell)): canvas.yview_scroll(-1 if e.delta>0 else 1,'units')
+app.bind_all('<MouseWheel>',wheel,add='+')
+right=ttk.Frame(body); right.pack(side='left',fill='both',expand=True)
+ttk.Label(left,text='Карточка клиента',style='Heading.TLabel').pack(anchor='w',pady=(0,4))
 fields={}
-for label in ['Ссылка','Компания','Имя клиента','Сфера','Менеджер','Оценка','Контакт']:
- ttk.Label(left,text=label).pack(anchor='w'); v=tk.StringVar(value='Данила' if label=='Менеджер' else ''); fields[label]=v; ttk.Entry(left,textvariable=v).pack(fill='x')
-channel=tk.StringVar(value='Telegram'); ttk.Combobox(left,textvariable=channel,values=['Telegram','MAX'],state='readonly').pack(fill='x',pady=4)
+form=ttk.Frame(left);form.pack(fill='x');form.columnconfigure(1,weight=1)
+for i,label in enumerate(['Ссылка','Компания','Имя клиента','Сфера','Менеджер','Оценка','Контакт']):
+ ttk.Label(form,text=label).grid(row=i,column=0,sticky='w',padx=(0,8),pady=2); v=tk.StringVar(value='Данила' if label=='Менеджер' else ''); fields[label]=v; ttk.Entry(form,textvariable=v,width=20).grid(row=i,column=1,sticky='ew',pady=2)
+channel=tk.StringVar(value='Telegram');ttk.Label(form,text='Мессенджер').grid(row=7,column=0,sticky='w');ttk.Combobox(form,textvariable=channel,values=['Telegram','MAX'],state='readonly',width=18).grid(row=7,column=1,sticky='ew',pady=2)
 video=tk.StringVar()
 def choose_video(path):
  if not path:return
@@ -57,8 +72,9 @@ def choose_video(path):
  if not p.is_file() or p.suffix.lower() not in ('.mp4','.mov','.webm','.mkv','.avi','.m4v'):
   messagebox.showwarning('Видео','Выберите существующий видеофайл.');return
  video.set(str(p.resolve()))
-ttk.Button(left,text='Выбрать видео',command=lambda:choose_video(filedialog.askopenfilename(filetypes=[('Видео','*.mp4 *.mov *.webm *.mkv *.avi *.m4v')]))).pack(anchor='w')
-drop=ttk.Label(left,text='Перетащите видео сюда' if dnd else 'Перетаскивание недоступно; выберите файл',relief='groove',padding=8);drop.pack(fill='x')
+video_row=ttk.Frame(left);video_row.pack(fill='x',pady=4)
+drop=ttk.Button(video_row,text='Добавить / перетащить видео' if dnd else 'Добавить видео',command=lambda:choose_video(filedialog.askopenfilename(filetypes=[('Видео','*.mp4 *.mov *.webm *.mkv *.avi *.m4v')])));drop.pack(side='left',fill='x',expand=True)
+ttk.Button(video_row,text='Убрать',command=lambda:video.set('')).pack(side='right',padx=(4,0))
 if dnd:
  drop.drop_target_register(DND_FILES)
  def dropped(e):
@@ -66,21 +82,27 @@ if dnd:
   if len(paths)==1:choose_video(paths[0])
   else:messagebox.showwarning('Видео','Перетащите один файл.')
  drop.dnd_bind('<<Drop>>',dropped)
-ttk.Label(left,textvariable=video,wraplength=400).pack(anchor='w')
-ttk.Button(left,text='Убрать видео',command=lambda:video.set('')).pack(anchor='w')
+ttk.Label(left,textvariable=video,wraplength=340).pack(anchor='w')
 issues={'Низкая поисковая выдача':'По выбранному запросу карточка находится ниже конкурентов. Стоит проверить статистику Discovery и сравнить её с соседними компаниями.','Мало Discovery-переходов':'По предоставленной статистике недостаточно Discovery-переходов. Необходимо проработать привлечение целевого поискового трафика.','Пустой / полупустой профиль':'В профиле не хватает информации, которая помогает клиенту выбрать компанию.','Товары и услуги':'Блок «Товары и услуги» требует актуализации. Клиенту важно сразу видеть ассортимент и цены.','Особенности':'В блоке «Особенности» недостаточно полезной информации для выбора компании.','Фотопоток':'Фотопоток не структурирован. Фотографии формируют первое впечатление о компании, поэтому важно привести визуальное оформление в порядок.','Новости и истории':'Новости и истории требуют актуализации в доступных разделах профиля.','Ответы на отзывы':'Ответы на отзывы поступают несвоевременно или отсутствуют. Это влияет на впечатление клиентов о сервисе.','Негативные отзывы':'Негативные отзывы могут вызывать сомнения у потенциальных клиентов. Необходимо проработать замечания и обратную связь.','Мало новых отзывов':'Новых отзывов мало. Необходимо наладить регулярный сбор обратной связи от реальных клиентов.'}
 issues=load(ROOT/'templates.json',issues)
 prices=load(ROOT/'prices.json',{'Стартовый':['10 000','8 000'],'Стандартный':['12 000','10 000'],'Максимальный':['17 100','15 100']})
-checks={}; ttk.Label(left,text='Акценты (подтвердите вручную)').pack(anchor='w')
+checks={}; ttk.Label(left,text='Недостатки карточки',style='Heading.TLabel').pack(anchor='w',pady=(6,2))
 for k in issues:
  v=tk.BooleanVar(); checks[k]=v; ttk.Checkbutton(left,text=k,variable=v).pack(anchor='w')
-package=tk.StringVar(value='Стартовый'); ttk.Combobox(left,textvariable=package,values=['Без тарифа','Стартовый','Стандартный','Максимальный'],state='readonly').pack(fill='x',pady=4)
+ttk.Label(right,text='Коммерческое предложение',style='Heading.TLabel').pack(anchor='w')
+package=tk.StringVar(value='Стартовый'); ttk.Combobox(right,textvariable=package,values=['Без тарифа','Стартовый','Стандартный','Максимальный'],state='readonly').pack(fill='x',pady=4)
 quote_first=tk.StringVar(); quote_second=tk.StringVar()
 quote_bar=ttk.Frame(right);quote_bar.pack(fill='x')
 for label,var in [('Цена 1-го месяца (индивидуальная)',quote_first),('Цена 2-го месяца (индивидуальная)',quote_second)]:
  box=ttk.Frame(quote_bar);box.pack(side='left',fill='x',expand=True);ttk.Label(box,text=label).pack(anchor='w');ttk.Entry(box,textvariable=var).pack(fill='x')
 ttk.Label(right,text='Пустое поле = стандартная цена выбранного тарифа').pack(anchor='w')
-report=tk.Text(right,height=8,wrap='word'); report.pack(fill='both'); ttk.Label(right,text='Дополнительные факты / комментарий').pack(anchor='w'); note=tk.Text(right,height=3,wrap='word'); note.pack(fill='x'); ttk.Label(right,text='Редактируемая последовательность сообщений').pack(anchor='w'); preview=tk.Text(right,wrap='word'); preview.pack(fill='both',expand=True)
+actions=ttk.Frame(right);actions.pack(side='bottom',fill='x',pady=(6,0))
+tabs=ttk.Notebook(right);tabs.pack(fill='both',expand=True,pady=(6,0))
+def text_tab(title):
+ frame=ttk.Frame(tabs,padding=4);tabs.add(frame,text=title)
+ widget=tk.Text(frame,wrap='word',height=4,width=30,relief='flat',padx=10,pady=8,highlightthickness=0)
+ sb=ttk.Scrollbar(frame,command=widget.yview);sb.pack(side='right',fill='y');widget.configure(yscrollcommand=sb.set);widget.pack(fill='both',expand=True);return widget
+preview=text_tab('Сообщения');report=text_tab('Анализ');note=text_tab('Комментарий')
 def import_data(from_file=False, direct=None):
  try:
   if direct is not None:raw=json.dumps(direct)
@@ -109,10 +131,23 @@ def import_data(from_file=False, direct=None):
  except tk.TclError:messagebox.showerror('Импорт','Буфер обмена недоступен. Сохраните JSON в расширении и нажмите «Импорт отчёта из файла».')
  except json.JSONDecodeError as e:messagebox.showerror('Импорт',f'Источник не содержит корректный JSON (строка {e.lineno}, столбец {e.colno}). Сохраните отчёт из расширения и импортируйте файл.')
  except Exception as e:messagebox.showerror('Импорт','Ошибка обработки отчёта: '+str(e))
-ttk.Button(left,text='Редактор шаблонов недостатков',command=lambda:edit(app,'Шаблоны',issues,ROOT/'templates.json')).pack(fill='x')
-ttk.Button(left,text='Редактор стоимости тарифов',command=lambda:edit(app,'Тарифы (первый и второй месяц)',prices,ROOT/'prices.json')).pack(fill='x')
-ttk.Button(left,text='Импорт из браузера',command=import_data).pack(fill='x')
-ttk.Button(left,text="Импорт отчёта из файла",command=lambda:import_data(True)).pack(fill="x")
+def telegram_settings():
+ from telegram_credentials import get_token,save_token,forget_token
+ try: saved=get_token()
+ except Exception:
+  return messagebox.showerror('Telegram','Хранилище Windows недоступно. Запустите setup_telegram.bat.')
+ if saved and not messagebox.askyesno('Telegram','Токен сохранён. Заменить его?'):
+  if messagebox.askyesno('Telegram','Удалить сохранённый токен?'):forget_token()
+  return
+ token=PasteDialog(app,'Telegram Bot','Новый токен BotFather:',True).result
+ if not token:return
+ if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token):return messagebox.showerror('Telegram','Неверный формат токена.')
+ try:save_token(token);messagebox.showinfo('Telegram','Токен сохранён в хранилище Windows.')
+ except Exception:messagebox.showerror('Telegram','Не удалось сохранить токен.')
+def settings_window():
+ win=tk.Toplevel(app);win.title('Настройки GeoLead');win.geometry('390x280')
+ for label,fn in [('Редактор шаблонов недостатков',lambda:edit(win,'Шаблоны',issues,ROOT/'templates.json')),('Редактор стоимости тарифов',lambda:edit(win,'Тарифы',prices,ROOT/'prices.json')),('Авторизация Telegram',telegram_settings),('Импорт из буфера',import_data),('Импорт отчёта из файла',lambda:import_data(True))]:ttk.Button(win,text=label,command=fn).pack(fill='x',padx=12,pady=4)
+ttk.Button(tools,text='Настройки',command=settings_window).pack(side='right',padx=3)
 from local_bridge import start as start_bridge
 bridge_status=tk.StringVar(value='Прямой импорт недоступен')
 try:
@@ -121,7 +156,8 @@ try:
  def show_code():
   app.clipboard_clear(); app.clipboard_append(bridge_code)
   messagebox.showinfo('Подключение Firefox','Код скопирован. Вставьте его в GeoLead Bridge:\n'+bridge_code)
- ttk.Button(left,text='Код подключения Firefox',command=show_code).pack(fill='x')
+ ttk.Button(tools,text='Код Firefox',command=show_code).pack(side='left',padx=3)
+ ttk.Button(tools,text='Проверка Firefox',command=lambda:__import__('webbrowser').open('http://127.0.0.1:18765/health')).pack(side='left',padx=3)
  pending_reports=[]
  def draft_busy():
   return bool(fields['Компания'].get() or fields['Ссылка'].get() or preview.get('1.0','end-1c').strip() or note.get('1.0','end-1c').strip() or video.get() or fields['Имя клиента'].get() or fields['Контакт'].get() or fields['Сфера'].get() or any(isinstance(w,tk.Toplevel) for w in app.winfo_children()))
@@ -139,7 +175,7 @@ try:
   video.set('');quote_first.set('');quote_second.set('');note.delete('1.0','end');preview.delete('1.0','end');assets.clear()
   pending_reports.pop(0);apply_report(d)
   if pending_reports:bridge_status.set(f'Firefox: ожидают {len(pending_reports)} отч.')
- ttk.Button(left,text='Загрузить отложенный отчёт',command=load_pending).pack(fill='x')
+ ttk.Button(tools,text='Отложенный отчёт',command=load_pending).pack(side='left',padx=3)
  def poll_bridge():
   try:
    d=bridge_inbox.get_nowait()
@@ -150,7 +186,7 @@ try:
   finally:app.after(500,poll_bridge)
  app.after(500,poll_bridge)
 except OSError as e:bridge_status.set('Прямой импорт: порт занят или недоступен')
-ttk.Label(left,textvariable=bridge_status,wraplength=300).pack(anchor='w')
+ttk.Label(header,textvariable=bridge_status,wraplength=240).pack(side='left',padx=10)
 assets=[]
 generated_inputs=[None]
 def generation_inputs():
@@ -184,7 +220,7 @@ def save():
  for name,path in current_assets():
   if path.is_file():shutil.copy2(path,folder/(('video'+path.suffix) if name=='video' else name))
  messagebox.showinfo('Готово',str(folder))
-for label,fn in [('Сформировать',generate),('Копировать текст',copy),('Сохранить комплект',save)]:ttk.Button(right,text=label,command=fn).pack(fill='x',pady=2)
+for label,fn in [('Сформировать',generate),('Копировать текст',copy),('Сохранить комплект',save)]:ttk.Button(actions,text=label,command=fn).pack(side='left',expand=True,fill='x',padx=2)
 def queue_window():
  if generated_inputs[0]!=generation_inputs():
   if not messagebox.askyesno('Проверка КП','Данные изменились или черновик восстановлен. Пересобрать КП? Ручные правки текста будут заменены. Если нет, проверьте текущий текст самостоятельно.'): 
@@ -206,7 +242,7 @@ def queue_window():
   if block or path: items.append([block,path,False])
  if not items:return
  if not messagebox.askyesno('Подтверждение','Клиент согласился получить материалы? Проверьте получателя и содержание.'):return
- win=tk.Toplevel(app); win.title('Очередь - '+channel.get()); win.geometry('850x650')
+ win=tk.Toplevel(app); win.title('Очередь - '+channel.get()); win.geometry('850x580'); win.minsize(720,520)
  recipient=fields['Контакт'].get(); target=channel.get(); company=fields['Компания'].get()
  ttk.Label(win,text=f'{target} | {company} | {recipient}').pack(anchor='w',padx=10)
  def open_chat():
@@ -217,9 +253,9 @@ def queue_window():
    else: webbrowser.open('tg://')
   else: webbrowser.open('https://web.max.ru/')
  ttk.Button(win,text='Открыть мессенджер (проверьте чат)',command=open_chat).pack(fill='x',padx=10)
- listing=tk.Listbox(win,height=10,exportselection=False); listing.pack(fill='x',padx=10,pady=8)
- editor=tk.Text(win,height=9,wrap='word'); editor.pack(fill='both',expand=True,padx=10)
- attachment=tk.StringVar(); ttk.Label(win,textvariable=attachment,wraplength=800).pack(anchor='w',padx=10)
+ listing=tk.Listbox(win,height=6,exportselection=False); listing.pack(fill='x',padx=10,pady=8)
+ editor=tk.Text(win,height=4,wrap='word'); editor.pack(fill='both',expand=True,padx=10)
+ attachment=tk.StringVar(); ttk.Label(win,textvariable=attachment,wraplength=650).pack(anchor='w',padx=10)
  idx=[0]; api_ids={}
  def refresh():
   listing.delete(0,'end')
@@ -265,14 +301,20 @@ def queue_window():
  def move(delta):
   store(); i=idx[0]; j=i+delta
   if 0<=j<len(items) and not items[i][2] and not items[j][2]:items[i],items[j]=items[j],items[i];idx[0]=j;refresh();load()
- ttk.Button(win,text='Предпросмотр фотографии',command=lambda:show_image(win,items[idx[0]][1]) if items[idx[0]][1] and items[idx[0]][1].suffix.lower() in ('.jpg','.png','.webp','.jpeg') else messagebox.showinfo('Предпросмотр','Выберите фотографию.',parent=win)).pack(fill='x',padx=10)
- for text,fn in [('Копировать текущий текст',copy_current),('Копировать фото / видео для вставки в чат',copy_attachment),('Открыть папку вложения',open_file),('Копировать путь вложения',copy_path),('Подтвердить отправку и перейти дальше',mark),('Выше',lambda:move(-1)),('Ниже',lambda:move(1)),('Удалить элемент',remove)]:ttk.Button(win,text=text,command=fn).pack(fill='x',padx=10)
+ controls_bar=ttk.Frame(win); controls_bar.pack(fill='x',padx=10,pady=4)
+ def action(label,fn,row,col,span=1,accent=False):
+  button=ttk.Button(controls_bar,text=label,command=fn,style='Accent.TButton' if accent else 'TButton');button.grid(row=row,column=col,columnspan=span,sticky='ew',padx=3,pady=3)
+  return button
+ for col in range(3):controls_bar.columnconfigure(col,weight=1)
+ action('Предпросмотр фото',lambda:show_image(win,items[idx[0]][1]) if items[idx[0]][1] and items[idx[0]][1].suffix.lower() in ('.jpg','.png','.webp','.jpeg') else messagebox.showinfo('Предпросмотр','Выберите фотографию.',parent=win),0,0)
+ for i,(label,fn) in enumerate([('Копировать текст',copy_current),('Копировать вложение',copy_attachment),('Папка вложения',open_file),('Копировать путь',copy_path),('Удалить элемент',remove)],1):action(label,fn,i//3,i%3)
+ action('Выше',lambda:move(-1),2,0);action('Ниже',lambda:move(1),2,1);action('Подтвердить отправку',mark,2,2,accent=True)
  if target=='MAX':
   from max_web import MaxAssistant
   helper=MaxAssistant(win,recipient,company,items,idx,store,mark,clip,copy_attachment,open_chat)
-  ttk.Button(win,text='MAX Web - помощник отправки',command=helper.open).pack(fill='x',padx=10)
+  action('MAX: помощник',helper.open,3,0)
   from max_auto import open_auto
-  ttk.Button(win,text='MAX Web - экспериментальная автоотправка',command=lambda:open_auto(win,ROOT,company,recipient,items,store,refresh,load)).pack(fill='x',padx=10)
+  action('MAX: автоотправка (тест)',lambda:open_auto(win,ROOT,company,recipient,items,store,refresh,load),3,1,2,True)
  if target=='Telegram':
   def bot_send():
    store()
@@ -283,7 +325,14 @@ def queue_window():
     for i,t,p in reversed(pending):
      if p and len(t.encode('utf-16-le'))//2>1024:items[i:i+1]=[['',p,False],[t,None,False]]
     pending=[(i,t,p) for i,(t,p,done) in enumerate(items) if not done];refresh();load()
-   token=PasteDialog(win,'Telegram Bot','Токен от BotFather (не сохраняется):',True).result
+   from telegram_credentials import get_token,save_token
+   try:token=get_token()
+   except Exception:token=None
+   if not token:
+    token=PasteDialog(win,'Telegram Bot','Токен от BotFather:',True).result
+    if token and re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token) and messagebox.askyesno('Telegram','Сохранить токен в хранилище Windows?',parent=win):
+     try:save_token(token)
+     except Exception:messagebox.showwarning('Telegram','Не удалось сохранить токен. Запустите setup_telegram.bat.',parent=win)
    if not token:return
    if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token):return messagebox.showerror('Telegram','Неверный формат токена.',parent=win)
    chat=PasteDialog(win,'Получатель','Числовой Chat ID личного диалога с ботом. Не номер телефона и не @username.').result
@@ -293,7 +342,7 @@ def queue_window():
     if (p and (not p.is_file() or p.stat().st_size>49*1024*1024 or len(t)>1024)) or (not p and (not t or len(t)>4096)):
      return messagebox.showerror('Проверка',f'Элемент {i+1}: проверьте файл, размер до 49 МБ и длину текста.',parent=win)
    events=queue.Queue(); stop=threading.Event()
-   controls=[w for w in win.winfo_children() if isinstance(w,(ttk.Button,tk.Listbox,tk.Text))]
+   controls=[w for w in win.winfo_children()+controls_bar.winfo_children() if isinstance(w,(ttk.Button,tk.Listbox,tk.Text))]
    for w in controls:w.configure(state='disabled')
    status=tk.StringVar(value='Проверка получателя…'); ttk.Label(win,textvariable=status).pack(fill='x')
    stopbtn=ttk.Button(win,text='Остановить после текущего запроса',command=stop.set);stopbtn.pack(fill='x')
@@ -336,9 +385,9 @@ def queue_window():
     except queue.Empty:pass
     win.after(150,poll)
    threading.Thread(target=verify,daemon=True).start();poll()
-  ttk.Button(win,text='Отправить комплект через Telegram-бота',command=bot_send).pack(fill='x',padx=10)
+  action('Отправить через Telegram-бота',bot_send,3,0,3,True)
  refresh();load()
-ttk.Button(right,text='Открыть очередь отправки',command=queue_window).pack(fill='x',pady=2)
+ttk.Button(actions,text='К отправке',command=queue_window,style='Accent.TButton').pack(side='right',padx=2)
 from workspace import Workspace
 ws=Workspace(ROOT)
 def snapshot():
@@ -391,9 +440,9 @@ def close_app():
  persist()
  if snapshot()!=last_saved[0] and not messagebox.askyesno('Выход','Черновик не сохранён. Закрыть программу?'):return
  app.destroy()
-bar=ttk.Frame(right);bar.pack(fill='x')
+bar=ttk.Frame(footer);bar.pack(side='left')
 for label,fn in [('Новый клиент',new_client),('История клиентов',history_window),('Сохранить в историю',lambda:(archive_current(),messagebox.showinfo('История','Запись сохранена.')))]:ttk.Button(bar,text=label,command=fn).pack(side='left',expand=True,fill='x')
-ttk.Label(right,textvariable=status_save).pack(anchor='w')
+ttk.Label(footer,textvariable=status_save).pack(side='right')
 settings=ws.settings();draft=ws.draft()
 if draft:restore(draft)
 else:
@@ -402,12 +451,8 @@ app.protocol('WM_DELETE_WINDOW',close_app);app.after(2000,autosave)
 def update_window():
  if getattr(sys,'frozen',False):
   messagebox.showinfo('Обновление','Для EXE пока требуется отдельная сборка.');return
- from updater import download
- win=tk.Toplevel(app);win.title('Обновление GeoLead');win.geometry('560x240')
- config=ROOT/'update_source.txt'
- url=tk.StringVar(value=config.read_text().strip() if config.exists() else '')
- ttk.Label(win,text='HTTPS-адрес файла release.json (доверенный источник)').pack(anchor='w')
- ttk.Entry(win,textvariable=url).pack(fill='x')
+ win=tk.Toplevel(app);win.title('Обновление GeoLead');win.geometry('480x210')
+ ttk.Label(win,text='Закрытый канал: prop0lis/GeoLead').pack(anchor='w',padx=12,pady=10)
  def stage(path):
   if not messagebox.askyesno('Обновление','Сохранить черновик, закрыть программу и установить обновление?',parent=win):return
   persist()
@@ -417,16 +462,10 @@ def update_window():
  def local():
   path=filedialog.askopenfilename(parent=win,filetypes=[('GeoLead ZIP','*.zip')])
   if path:stage(path)
- def online():
-  try:
-   config.write_text(url.get().strip(),encoding='utf-8')
-   if download(url.get().strip(),ROOT/'pending_update.zip'):stage(ROOT/'pending_update.zip')
-   else:messagebox.showinfo('Обновление','Установлена актуальная версия.',parent=win)
-  except Exception as e:messagebox.showerror('Обновление',str(e),parent=win)
- ttk.Button(win,text='Проверить и скачать обновление',command=online).pack(fill='x')
+ ttk.Button(win,text='Проверить обновления GitHub',command=lambda:(win.destroy(),private_check(True))).pack(fill='x',padx=12,pady=4)
  ttk.Button(win,text='Установить скачанный ZIP',command=local).pack(fill='x')
  ttk.Label(win,text='Устанавливайте только доверенные архивы.').pack(anchor='w')
-ttk.Button(bar,text='Обновления',command=update_window).pack(side='left')
+ttk.Button(tools,text='Обновления',command=update_window).pack(side='right',padx=3)
 # Check private channel asynchronously; installation always requires confirmation.
 from updater import github_check, github_download
 update_results=queue.Queue()
@@ -437,20 +476,20 @@ def private_check(manual=False):
   return
  def worker():
   try: update_results.put(('check',github_check(token),manual))
-  except Exception: update_results.put(('error',None,manual))
+  except Exception as e: update_results.put(('error',str(e),manual))
  threading.Thread(target=worker,daemon=True).start()
 def private_poll():
  try:
   while True:
    kind,m,manual=update_results.get_nowait()
    if kind=='error':
-    if manual: messagebox.showerror('Обновление','Не удалось получить обновление из закрытого репозитория.')
+    if manual: messagebox.showerror('Обновление','Не удалось получить обновление: '+str(m))
    elif kind=='check':
     if m and messagebox.askyesno('GeoLead','Доступна версия '+m['version']+'. Скачать?'):
      def worker(manifest=m):
       try:
        github_download(os.environ['GEOLEAD_GITHUB_TOKEN'],manifest,ROOT/'pending_update.zip');update_results.put(('ready',None,True))
-      except Exception: update_results.put(('error',None,True))
+      except Exception as e: update_results.put(('error',str(e),True))
      threading.Thread(target=worker,daemon=True).start()
     elif not m and manual: messagebox.showinfo('GeoLead','Установлена актуальная версия.')
    elif kind=='ready' and messagebox.askyesno('GeoLead','Сохранить черновик и установить обновление?'):
@@ -460,6 +499,5 @@ def private_poll():
  except queue.Empty: pass
  app.after(500,private_poll)
 if not getattr(sys,'frozen',False):
- ttk.Button(bar,text='GitHub: проверить',command=lambda:private_check(True)).pack(side='left')
  app.after(1500,private_check);app.after(500,private_poll)
 app.mainloop()
